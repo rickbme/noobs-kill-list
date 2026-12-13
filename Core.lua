@@ -632,6 +632,7 @@ local function showHelp()
     print("  /nkl rightclick on|off - menu on right-click of the target portrait")
     print("  /nkl plusbutton on|off - the small add/remove button on the target frame")
     print("  /nkl guild on|off - share the list with guildmates running this addon")
+    print("  /nkl options - open the addon options panel")
 end
 
 local function setOption(name, value)
@@ -666,7 +667,11 @@ SlashCmdList["NOOBSKILLIST"] = function(input)
         local _ok, message = NS:RemovePlayer(rest)
         chat(message)
     elseif command == "list" then
-        NS:PrintList()
+        if NS.ToggleListFrame then
+            NS.ToggleListFrame()
+        else
+            NS:PrintList()
+        end
     elseif command == "clear" then
         NS:ClearList()
     elseif command == "chat" then
@@ -685,6 +690,12 @@ SlashCmdList["NOOBSKILLIST"] = function(input)
         setOption("guildSync", rest:lower())
         if rest:lower() == "on" and not wasEnabled then
             announcePresence()
+        end
+    elseif command == "options" then
+        if NS.OpenOptions then
+            NS.OpenOptions()
+        else
+            chat("Open options under Esc -> Options -> AddOns -> Noobs Kill List.")
         end
     elseif command == "renotify" then
         local seconds = tonumber(rest)

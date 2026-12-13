@@ -7,3 +7,4 @@
 ## IconTexture: Interface\AddOns\NoobsKillList\Media\icon.tga
 
 Core.lua
+ListUI.lua

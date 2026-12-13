@@ -1,6 +1,18 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.3.0 (unreleased)
+
+- List window: a minimap icon (bottom-left of the minimap) opens a window showing
+  the kill list — names, encounter counts, last-seen dates, per-row remove
+  buttons, and page navigation for long lists. Left-click the icon for the list,
+  right-click for the options panel.
+- Options panel: all settings are now configurable under Esc -> Options ->
+  AddOns -> Noobs Kill List (chat warnings, sound, target notifications,
+  right-click menu, plus button, guild sync).
+- New commands: `/nkl options` opens the panel; `/nkl list` opens the window.
+- The list window closes with Esc.
+
+## 0.2.0
 
 - Guild sync: kill lists are automatically shared with guildmates who also run
   this addon, over the GUILD addon-message channel. Union-only merge: peers'

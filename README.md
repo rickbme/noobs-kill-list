@@ -31,7 +31,7 @@ you get a chat line (*"Name Surname spotted! Encounter #3."*) and the raid-warni
 | `/nkl` | Show help |
 | `/nkl add` | Add current target |
 | `/nkl remove <name>` | Remove an entry (partial name is fine) |
-| `/nkl list` | Show the list with encounter counts |
+| `/nkl list` | Open the kill list window |
 | `/nkl clear` | Remove every entry |
 | `/nkl chat on\|off` | Toggle chat warnings |
 | `/nkl sound on\|off` | Toggle the warning sound |
@@ -39,7 +39,30 @@ you get a chat line (*"Name Surname spotted! Encounter #3."*) and the raid-warni
 | `/nkl rightclick on\|off` | Toggle the right-click menu on the target portrait |
 | `/nkl plusbutton on\|off` | Toggle the small add/remove button |
 | `/nkl guild on\|off` | Toggle guild list sharing (default on) |
+| `/nkl options` | Open the addon options panel |
 | `/nkl renotify <seconds>` | Change the warning cooldown (default 30s) |
+
+## List window and minimap icon
+
+A small icon sits at the bottom-left corner of the minimap:
+
+- **Left-click** opens the kill list window: every entry with its encounter
+  count, last-seen date, a remove button per row, and Prev/Next pages for long
+  lists. The window closes with Esc or the X button.
+- **Right-click** opens the addon options panel.
+
+## Options panel
+
+All settings live under **Esc -> Options -> AddOns -> Noobs Kill List**:
+
+- Chat warnings when a listed player is spotted
+- Sound with the warning
+- Notify when you *target* a listed player
+- Right-click menu on the target portrait
+- Add/remove button on the target frame
+- Guild list sharing
+
+The `/nkl` slash toggles above still work and stay in sync with the panel.
 
 ## Guild sync
 
