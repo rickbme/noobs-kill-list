@@ -17,6 +17,7 @@ local DEFAULT_OPTIONS = {
     notifyOnTarget = true,    -- also count/notify when you target them
     rightClickMenu = true,    -- open our menu on right-click of target frame
     plusButton = true,        -- show the small add/remove button on target frame
+    guildSync = true,         -- auto-share list with guildmates running this addon
     renotifySeconds = 30,     -- minimum gap between warnings for same player
     maxEntries = 200,         -- list capacity
 }
@@ -29,6 +30,8 @@ local runtime = {
     lastNotified = {}, -- normalized name -> GetTime() of last warning
     targetHooked = false,
     plusFrame = nil,
+    syncAnnounced = false,
+    incoming = {},     -- syncID -> { total, received, parts } for chunk reassembly
 }
 
 ---------------------------------------------------------------------
@@ -112,6 +115,8 @@ end
 ---------------------------------------------------------------------
 -- database
 
+local ensureSyncID -- forward declaration; real definition in the guild sync section
+
 local function rebuildIndex()
     runtime.byName = {}
     runtime.byGuid = {}
@@ -138,6 +143,7 @@ local function initDB()
         end
     end
     rebuildIndex()
+    ensureSyncID()
 end
 
 ---------------------------------------------------------------------
@@ -179,6 +185,10 @@ function NS:AddPlayer(unit)
     runtime.byName[key] = entry
     if entry.guid then
         runtime.byGuid[entry.guid] = entry
+    end
+
+    if DB.options.guildSync then
+        NS:SendEntrySync(entry)
     end
 
     return true, ("Added %s to the kill list."):format(displayName(entry))
@@ -234,6 +244,9 @@ function NS:PrintList()
         if entry.lastSeen then
             line = line .. ", last seen " .. entry.lastSeen
         end
+        if entry.source == "guild" then
+            line = line .. " (from guild)"
+        end
         if entry.added then
             line = line .. " (added " .. entry.added .. ")"
         end
@@ -287,6 +300,191 @@ local function checkUnit(unit, source)
     end
     if entry then
         NS:OnEncounter(entry, source)
+    end
+end
+
+---------------------------------------------------------------------
+-- guild sync
+--
+-- Shares list entries with guildmates who also run this addon, using the
+-- GUILD addon-message channel. Union-only merge: peers' entries are added
+-- (marked "from guild"), but nothing is ever deleted by a sync.
+-- Only name + surname + GUID are shared; encounter counts stay local.
+
+local SYNC_PREFIX = "NKL"
+local SYNC_VERSION = "NKL1"
+local MAX_CHUNK_DATA = 190   -- keep total payload well under the 255-byte limit
+local SYNC_CHUNK_DELAY = 0.35
+
+local function schedule(delay, func)
+    if C_Timer and C_Timer.After then
+        C_Timer.After(delay, func)
+    else
+        func()
+    end
+end
+
+ensureSyncID = function()
+    if DB.syncID and type(DB.syncID) == "string" and #DB.syncID == 6 then
+        return DB.syncID
+    end
+    local charset = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    local parts = {}
+    for _ = 1, 6 do
+        local idx = math.random(1, #charset)
+        parts[#parts + 1] = charset:sub(idx, idx)
+    end
+    DB.syncID = table.concat(parts)
+    return DB.syncID
+end
+
+local function registerPrefix()
+    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+        pcall(C_ChatInfo.RegisterAddonMessagePrefix, SYNC_PREFIX)
+    end
+end
+
+local function sendAddon(payload)
+    if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then
+        return false
+    end
+    local result = C_ChatInfo.SendAddonMessage(SYNC_PREFIX, payload, "GUILD")
+    -- SendAddonMessageResult: 0 = Success, 3 = AddonMessageThrottle, 8 = ChannelThrottle
+    if result == 3 or result == 8 then
+        schedule(1.5, function()
+            if C_ChatInfo and C_ChatInfo.SendAddonMessage then
+                C_ChatInfo.SendAddonMessage(SYNC_PREFIX, payload, "GUILD")
+            end
+        end)
+    end
+    return result == 0
+end
+
+local function serializeEntry(entry)
+    return (entry.name or "") .. "," .. (entry.surname or "") .. "," .. (entry.guid or "")
+end
+
+local function serializeEntries(entries)
+    local parts = {}
+    for _, entry in ipairs(entries) do
+        parts[#parts + 1] = serializeEntry(entry)
+    end
+    return table.concat(parts, ";")
+end
+
+local function sendSyncPayload(data)
+    local syncID = ensureSyncID()
+    local chunks = {}
+    if data == "" then
+        chunks[1] = ""
+    else
+        local start = 1
+        while start <= #data do
+            local stop = math.min(start + MAX_CHUNK_DATA - 1, #data)
+            chunks[#chunks + 1] = data:sub(start, stop)
+            start = stop + 1
+        end
+    end
+    local total = #chunks
+    for index, chunk in ipairs(chunks) do
+        local payload = SYNC_VERSION .. "|" .. syncID .. "|SYNC|" .. index .. "|" .. total .. "|" .. chunk
+        if index == 1 then
+            sendAddon(payload)
+        else
+            schedule((index - 1) * SYNC_CHUNK_DELAY, function() sendAddon(payload) end)
+        end
+    end
+end
+
+function NS:SendFullSync()
+    if not DB or not DB.options.guildSync then
+        return
+    end
+    sendSyncPayload(serializeEntries(DB.entries))
+end
+
+function NS:SendEntrySync(entry)
+    if not DB or not DB.options.guildSync then
+        return
+    end
+    sendSyncPayload(serializeEntry(entry))
+end
+
+local function announcePresence()
+    local syncID = ensureSyncID()
+    sendAddon(SYNC_VERSION .. "|" .. syncID .. "|HELLO|1|1|")
+    schedule(2, function() NS:SendFullSync() end)
+end
+
+local function mergeSyncedEntries(data)
+    if not DB or data == "" then
+        return 0
+    end
+    local added = 0
+    for serialized in data:gmatch("[^;]+") do
+        local name, surname, guid = serialized:match("^([^,]*),([^,]*),(.*)$")
+        if name and name ~= "" then
+            local key = normalizeName(name, surname)
+            if not runtime.byName[key] then
+                local entry = {
+                    name = name,
+                    surname = surname or "",
+                    guid = (guid ~= "" and guid) or nil,
+                    added = nowStamp(),
+                    encounters = 0,
+                    lastSeen = nil,
+                    source = "guild",
+                }
+                table.insert(DB.entries, entry)
+                runtime.byName[key] = entry
+                if entry.guid then
+                    runtime.byGuid[entry.guid] = entry
+                end
+                added = added + 1
+            end
+        end
+    end
+    return added
+end
+
+local function handleSyncMessage(syncID, index, total, chunk)
+    local session = runtime.incoming[syncID]
+    if not session then
+        session = { total = tonumber(total) or 0, received = 0, parts = {} }
+        runtime.incoming[syncID] = session
+    end
+    local number = tonumber(index)
+    if session.total == 0 then
+        session.total = tonumber(total) or 0
+    end
+    if number and number >= 1 and number <= session.total and not session.parts[number] then
+        session.parts[number] = chunk
+        session.received = session.received + 1
+    end
+    if session.total > 0 and session.received >= session.total then
+        runtime.incoming[syncID] = nil
+        local added = mergeSyncedEntries(table.concat(session.parts, ""))
+        if added > 0 then
+            chat(("Guild sync: added %d entr%s from guildmates."):format(added, added == 1 and "y" or "ies"))
+        end
+    end
+end
+
+local function onAddonMessage(prefix, text)
+    if prefix ~= SYNC_PREFIX or not DB or type(text) ~= "string" then
+        return
+    end
+    local version, syncID, msgType, index, total, chunk =
+        text:match("^([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|(.*)$")
+    if version ~= SYNC_VERSION or syncID == nil or syncID == "" or syncID == DB.syncID then
+        return
+    end
+    if msgType == "SYNC" then
+        handleSyncMessage(syncID, index, total, chunk or "")
+    elseif msgType == "HELLO" then
+        -- A guildmate came online: share our list with them, staggered so a
+        -- busy guild does not produce a message storm.
+        schedule(math.random() * 2, function() NS:SendFullSync() end)
     end
 end
 
@@ -433,6 +631,7 @@ local function showHelp()
     print("  /nkl target on|off - notify when you target a listed player")
     print("  /nkl rightclick on|off - menu on right-click of the target portrait")
     print("  /nkl plusbutton on|off - the small add/remove button on the target frame")
+    print("  /nkl guild on|off - share the list with guildmates running this addon")
 end
 
 local function setOption(name, value)
@@ -481,6 +680,12 @@ SlashCmdList["NOOBSKILLIST"] = function(input)
     elseif command == "plusbutton" then
         setOption("plusButton", rest:lower())
         refreshPlusButton()
+    elseif command == "guild" then
+        local wasEnabled = DB.options.guildSync
+        setOption("guildSync", rest:lower())
+        if rest:lower() == "on" and not wasEnabled then
+            announcePresence()
+        end
     elseif command == "renotify" then
         local seconds = tonumber(rest)
         if seconds and seconds >= 0 then
@@ -502,6 +707,7 @@ events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("PLAYER_TARGET_CHANGED")
 events:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+events:RegisterEvent("CHAT_MSG_ADDON")
 
 events:SetScript("OnEvent", function(_self, event, ...)
     if event == "ADDON_LOADED" then
@@ -515,6 +721,11 @@ events:SetScript("OnEvent", function(_self, event, ...)
     elseif event == "PLAYER_ENTERING_WORLD" then
         if DB then
             refreshPlusButton()
+            if DB.options.guildSync and not runtime.syncAnnounced then
+                runtime.syncAnnounced = true
+                registerPrefix()
+                announcePresence()
+            end
         end
     elseif event == "PLAYER_TARGET_CHANGED" then
         if not DB then
@@ -530,5 +741,8 @@ events:SetScript("OnEvent", function(_self, event, ...)
         end
         local nameplateToken = ...
         checkUnit(nameplateToken, "sighted")
+    elseif event == "CHAT_MSG_ADDON" then
+        local prefix, text = ...
+        onAddonMessage(prefix, text)
     end
 end)

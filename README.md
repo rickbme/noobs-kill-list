@@ -38,7 +38,25 @@ you get a chat line (*"Name Surname spotted! Encounter #3."*) and the raid-warni
 | `/nkl target on\|off` | Notify when you *target* a listed player |
 | `/nkl rightclick on\|off` | Toggle the right-click menu on the target portrait |
 | `/nkl plusbutton on\|off` | Toggle the small add/remove button |
+| `/nkl guild on\|off` | Toggle guild list sharing (default on) |
 | `/nkl renotify <seconds>` | Change the warning cooldown (default 30s) |
+
+## Guild sync
+
+If other guild members also run Noobs Kill List, your lists sync automatically
+with theirs over the guild addon channel:
+
+- On login, each addon announces itself and shares its list; when someone new
+  comes online, existing users share with them. New entries you add are sent
+  immediately.
+- Merging is **union-only**: entries from guildmates are added to your list and
+  marked "(from guild)" in `/nkl list`. Syncs never delete your entries, and
+  your own entries are never changed by anyone else.
+- Only **name + surname + GUID** are shared. Encounter counts ("spotted 7
+  times") stay local to your own client.
+- Sync is skipped automatically in restricted contexts (combat encounters, PvP
+  matches, trial accounts) and retries when the message channel is throttled.
+- Turn it off entirely with `/nkl guild off`.
 
 ## How it works on Forever
 
