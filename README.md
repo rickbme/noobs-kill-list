@@ -5,6 +5,8 @@ An addon for **World of Warcraft: Forever** (Blizzard's Classic+ client, `Interf
 It keeps a list of players you want to remember. When one of them shows up —
 their nameplate appears, or you target them — you get a chat warning and a sound.
 
+**License:** MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Rick Walton.
+
 ## Installing
 
 1. Download the latest release zip from this repository's [Releases](../../releases) page.
