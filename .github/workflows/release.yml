@@ -1,0 +1,30 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build package
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist/NoobsKillList/Media
+          cp NoobsKillList.toc Core.lua README.md LICENSE CHANGELOG.md dist/NoobsKillList/
+          cp Media/icon.tga dist/NoobsKillList/Media/
+          sed -i "s/@project-version@/${VERSION}/" dist/NoobsKillList/NoobsKillList.toc
+          (cd dist && zip -r -X "../NoobsKillList-${VERSION}.zip" NoobsKillList)
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: NoobsKillList-*.zip
+          generate_release_notes: true

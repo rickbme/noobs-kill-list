@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: Noobs Kill List
+## Notes: Remember players you want to keep track of, and get warned when you run into them again.
+## Author: Rick Walton
+## Version: @project-version@
+## SavedVariables: NoobsKillListDB
+## IconTexture: Interface\AddOns\NoobsKillList\Media\icon.tga
+
+Core.lua
